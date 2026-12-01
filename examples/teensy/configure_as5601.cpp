@@ -1,3 +1,6 @@
+// Configure the quadrature resolution of two AS5601 sensors on separate I2C buses.
+// The serial monitor displays the second sensor's quadrature count every 250 ms.
+
 // Teensy/Arduino Libraries
 #include "Arduino.h"
 
@@ -47,6 +50,7 @@ volatile float slave_angle = 0;
 bool configure0 = true;
 bool configure1 = true;
 
+// Start both I2C buses, configure the encoders, and start periodic sampling.
 void setup(){
 	Wire.begin(I2C_MASTER, 0x00, I2C_PINS_18_19, I2C_PULLUP_EXT, 100000); // SCL = 19, SDA = 18, 100 kHz
 	Wire1.begin(I2C_MASTER, 0x00, I2C_PINS_37_38, I2C_PULLUP_EXT, 100000); // SCL = 37, SDA = 38, 100kHz
@@ -81,11 +85,13 @@ void setup(){
 
 	// Configure and Activate Timers
 	timer0.priority(100);
-	timer0.begin(timer0ISR, timer0_period*1000);  // start program/timer ISR
+	timer0.begin(timer0ISR, timer0_period*1000);  // IntervalTimer takes microseconds.
 }
 
+// Sampling runs from the interval timer.
 void loop(){}
 
+// Update the enabled quadrature counts and print the second sensor's count.
 void timer0ISR(void){
 	//blinkLED(led_pin, 150);
 
@@ -102,6 +108,7 @@ void timer0ISR(void){
 	}
 }
 
+// Pulse the debug LED for on_time milliseconds.
 void blinkLED(int led_pin_, int on_time){
 	digitalWrite(led_pin_, HIGH);
 	delay(on_time);
