@@ -60,6 +60,7 @@ struct as5601_options{
 	uint8_t ABN1024 = 0b0111;
 	uint8_t ABN2048 = 0b1111;
 };
+// Return the shared register map and settings.
 inline as5601_options& as5601Options(){
     static as5601_options options{};
     return options;
@@ -116,6 +117,7 @@ private:
 };
 
 // Constructors and Deconstructors
+// Set the default sensor address for construction without a bus argument.
 template <typename i2c_ptr> AS5601<i2c_ptr>::AS5601(){
 	device_address = as5601Options().default_address;
 	magnitude = 0;
@@ -123,6 +125,7 @@ template <typename i2c_ptr> AS5601<i2c_ptr>::AS5601(){
 	zeroed = false;
 }
 
+// Attach the supplied I2C bus and start with an assumed eight pulses per turn.
 template <typename i2c_ptr> AS5601<i2c_ptr>::AS5601(i2c_ptr p_i2c_){
 	p_i2c = p_i2c_;
 	device_address = as5601Options().default_address;
@@ -132,19 +135,24 @@ template <typename i2c_ptr> AS5601<i2c_ptr>::AS5601(i2c_ptr p_i2c_){
 	n_pulses = 8;
 }
 
+// Destroy the driver while leaving the caller's I2C bus in place.
 template <typename i2c_ptr> AS5601<i2c_ptr>::~AS5601(){}
 
 // Methods
+// Set the address used for future I2C transactions.
 template <typename i2c_ptr> void AS5601<i2c_ptr>::setDeviceAddress(uint8_t device_address_){
     device_address = device_address_;
 }
 
+// Read the quadrature configuration register.
 template <typename i2c_ptr> uint8_t AS5601<i2c_ptr>::readABN(void){
 	uint8_t rx_byte = p_i2c->i2cMasterRead(device_address, as5601Options().ABN);
 	return rx_byte;
 }
 
+// Select the quadrature resolution and write its register encoding.
 template <typename i2c_ptr> void AS5601<i2c_ptr>::setABN(uint8_t ABN_pulses){
+    // The register stores a code, while n_pulses stores the corresponding count per turn.
     if(ABN_pulses == as5601Options().ABN8) n_pulses = 8;
     else if(ABN_pulses == as5601Options().ABN16) n_pulses = 16;
     else if(ABN_pulses == as5601Options().ABN32) n_pulses = 32;
@@ -160,12 +168,14 @@ template <typename i2c_ptr> void AS5601<i2c_ptr>::setABN(uint8_t ABN_pulses){
         n_pulses = 2048;
     }
 
+    // Convert pulses per turn to degrees per pulse.
     resolution = 360.0/n_pulses;
 
     uint8_t tx_byte = ABN_pulses;
     p_i2c->i2cMasterWrite(device_address, as5601Options().ABN, tx_byte);
 }
 
+// Read both configuration bytes and combine them in register order.
 template <typename i2c_ptr> uint16_t AS5601<i2c_ptr>::readCONF(void){
     uint8_t rx_bytes[2] = {};
     p_i2c->i2cMasterRead(device_address, as5601Options().CONF_MSB, rx_bytes, 2);
@@ -174,6 +184,7 @@ template <typename i2c_ptr> uint16_t AS5601<i2c_ptr>::readCONF(void){
     return conf;
 }
 
+// Read the current configuration, apply the requested fields, and write both bytes.
 template <typename i2c_ptr> void  AS5601<i2c_ptr>::setCONF(uint8_t SF_, uint8_t PM_, uint8_t HYST_){
     SF = SF_;
     PM = PM_;
@@ -181,27 +192,32 @@ template <typename i2c_ptr> void  AS5601<i2c_ptr>::setCONF(uint8_t SF_, uint8_t 
 
     uint8_t tx_bytes[2] = {0, 0};
     conf = readCONF();
+    // Split the current configuration into the two bytes used by the sensor.
     tx_bytes[0] = (conf >> 8) & 0x00FF;
     tx_bytes[1] = conf & 0x00FF;
     tx_bytes[0] &= ~0b11;
     tx_bytes[0] |= SF;
     tx_bytes[1] &= ~0b11;                 // Clear PM bits
     tx_bytes[1] |= PM;
+    // This mask retains the existing HYST bits and clears the other low-byte bits.
     tx_bytes[1] &= 0b11 << 2;
     tx_bytes[1] |= HYST << 2;
 
     p_i2c->i2cMasterWrite(device_address, as5601Options().CONF_MSB, tx_bytes, 2);
 }
 
+// Reserve an entry point for setting the sensor's hardware zero.
 template <typename i2c_ptr> void AS5601<i2c_ptr>::setZPOS(void){
 }
 
+// Cache the requested hysteresis and read back the current configuration.
 template <typename i2c_ptr> void AS5601<i2c_ptr>::setHYST(uint8_t HYST_){
     HYST = HYST_;
 
     conf = readCONF();
 }
 
+// Read the magnitude register and scale the count to the 30–90 range.
 template <typename i2c_ptr> float AS5601<i2c_ptr>::readMagnitude(void){
     uint8_t rx_bytes[2] = {0, 0};
 
@@ -215,12 +231,14 @@ template <typename i2c_ptr> float AS5601<i2c_ptr>::readMagnitude(void){
     return magnitude;
 }
 
+// Read the processed angle in degrees, then apply the software offset and direction.
 template <typename i2c_ptr> float AS5601<i2c_ptr>::readAngle(void){
     uint8_t rx_bytes[2] = {0, 0};
 
     p_i2c->i2cMasterRead(device_address, as5601Options().ANGLE_MSB, rx_bytes, 2);
 
     uint16_t ang = rx_bytes[0] << 8 | rx_bytes[1];
+    // Convert the 4096 counts per revolution to degrees.
     angle = (float)(360) * ang / 4096;
     if(zeroed == true) angle = angle - zero_angle;// adjust before negation
 
@@ -230,6 +248,7 @@ template <typename i2c_ptr> float AS5601<i2c_ptr>::readAngle(void){
     return angle;
 }
 
+// Capture the processed angle in degrees as the software zero reference.
 template <typename i2c_ptr> float AS5601<i2c_ptr>::setZeroAngle(void){
     uint8_t rx_bytes[2] = {0, 0};
 
@@ -241,6 +260,7 @@ template <typename i2c_ptr> float AS5601<i2c_ptr>::setZeroAngle(void){
     return zero_angle;
 }
 
+// Read the raw angle in degrees and apply the direction setting.
 template <typename i2c_ptr> float AS5601<i2c_ptr>::readRawAngle(void){
     uint8_t rx_bytes[2] = {0, 0};
 
@@ -254,16 +274,19 @@ template <typename i2c_ptr> float AS5601<i2c_ptr>::readRawAngle(void){
     return raw_angle;
 }
 
+// Read and cache the magnet status register.
 template <typename i2c_ptr> uint8_t AS5601<i2c_ptr>::readSTATUS(void){
     status = p_i2c->i2cMasterRead(device_address, as5601Options().STATUS);
 
     return status;
 }
 
+// Classify the magnetic field as weak or absent (-1), in range (0), or strong (1).
 template <typename i2c_ptr> int AS5601<i2c_ptr>::isMagnetDetected(void){
     int field_strength = -1;
     status = readSTATUS();
 
+    // Check magnet detection first, then let the weak or strong flag override it.
     if((status >> 5) & 1){
         field_strength = 0;		// magnet in appropriate range
     }
@@ -279,10 +302,12 @@ template <typename i2c_ptr> int AS5601<i2c_ptr>::isMagnetDetected(void){
     return field_strength;
 }
 
+// Return the address used for I2C transactions.
 template <typename i2c_ptr> uint8_t AS5601<i2c_ptr>::getDeviceAddress(void){
     return device_address;
 }
 
+// Return the cached quadrature resolution in degrees per pulse.
 template <typename i2c_ptr> float AS5601<i2c_ptr>::getResolution(void){
     return resolution;
 }
